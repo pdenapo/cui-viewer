@@ -271,8 +271,47 @@ static void test_cli_parse(void) {
     rmdir(dir);
 }
 
+static void expect_parent(const char *input, const char *expected) {
+    char out[CLI_PATH_MAX];
+    if (!cli_parent_path(input, out, sizeof out)) {
+        fprintf(stderr, "parent('%s'): expected '%s', got no parent\n", input, expected);
+        assert(0);
+    }
+    char want[CLI_PATH_MAX];
+    snprintf(want, sizeof want, "%s", expected);
+    to_native(want);
+    if (strcmp(out, want) != 0) {
+        fprintf(stderr, "parent('%s'): got '%s', expected '%s'\n", input, out, want);
+        assert(0);
+    }
+}
+
+static void test_parent_path(void) {
+    expect_parent("/home/user/pics", "/home/user");
+    expect_parent("/home/user/pics/", "/home/user");
+    expect_parent("/home/user/pics///", "/home/user");
+    expect_parent("/home/user", "/home");
+    expect_parent("/home", "/");
+    expect_parent("//server/share/dir", "//server/share");
+
+    char out[CLI_PATH_MAX];
+#ifdef _WIN32
+    expect_parent("C:\\home\\user", "C:\\home");
+    expect_parent("C:\\home", "C:\\");
+    expect_parent("C:\\home\\user\\", "C:\\home");
+    assert(!cli_parent_path("C:\\", out, sizeof out));
+#endif
+
+    assert(!cli_parent_path("/", out, sizeof out));
+    assert(!cli_parent_path("", out, sizeof out));
+    assert(!cli_parent_path(NULL, out, sizeof out));
+    assert(!cli_parent_path(".", out, sizeof out));
+    assert(!cli_parent_path("/home/user", out, 4));
+}
+
 int main(void) {
     test_resolve_path();
+    test_parent_path();
     test_cli_parse();
     printf("cli tests passed\n");
     return 0;

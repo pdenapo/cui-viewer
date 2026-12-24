@@ -149,6 +149,7 @@ Rules:
 - **Slideshow:** view all supported images in the current directory, optionally including subdirectories, in directory order or shuffled, advancing automatically after a configurable interval.
 - **Thumbnail cache:** zgv-compatible thumbnail creation, storage, recursive update and fallback storage, so directories can show image previews without decoding full images every time.
 - **Keyboard first:** all common actions have keyboard shortcuts; the mouse is optional.
+- **Shortcuts help overlay:** the help button in the top bar or `F1` opens a modal overlay listing the available keyboard bindings, grouped in tabs for Browser, Viewer, Slideshow and Global, opening on the tab for the current screen. Labels are translated with the UI language.
 
 ---
 
@@ -157,7 +158,7 @@ Rules:
 The interaction model mirrors `zgv`'s file selector and viewer, adapted to a modern desktop UI:
 
 1. The application starts in the file browser, showing the last used directory or the user's home/pictures directory.
-2. The arrow keys move the selection. `Page Up`/`Page Down`, `Home` and `End` move by page or to the ends of the list.
+2. The arrow keys move the selection. `Page Up`/`Page Down`, `Home` and `End` move by page or to the ends of the list; `Ctrl+Page Up` goes to the parent directory (like the Up button in the browser toolbar).
 3. `Enter` on a directory makes it the current directory.
 4. `Enter` on a PNG/JPEG file opens the image viewer.
 5. `Backspace` or `Esc` in the browser goes to the parent directory.
@@ -173,10 +174,13 @@ The interaction model mirrors `zgv`'s file selector and viewer, adapted to a mod
 | Context | Key | Action |
 |---|---|---|
 | Browser | Up/Down | Move selection |
+| Browser | Page Up / Page Down | Move selection by page |
+| Browser | Home / End | First / last entry |
 | Browser | Left/Right | Move selection (when list is single column) or parent/child navigation |
+| Browser | Alt+Left / Alt+Right | Folder history back / forward |
+| Browser | F5 | Reload folder |
 | Browser | Enter | Open selected directory or image |
-| Browser | Backspace | Parent directory |
-| Browser | Esc | Parent directory / quit when at root (configurable) |
+| Browser | Backspace / Esc / Ctrl+Page Up | Parent directory (same as the Up button in the toolbar) |
 | Browser | Ctrl+K | Command palette |
 | Browser | u | Update thumbnails in current directory |
 | Browser | Alt+u | Recursive thumbnail update |
@@ -191,6 +195,7 @@ The interaction model mirrors `zgv`'s file selector and viewer, adapted to a mod
 | Viewer | Ctrl+K | Command palette |
 | Global | Ctrl+K | Command palette |
 | Global | Ctrl+T | Toggle theme |
+| Global | F1 | Show keyboard shortcuts help overlay for the current screen |
 
 ---
 
@@ -544,10 +549,10 @@ Behavior:
 ## 17. Testing
 
 - `tests/test_settings.c`: verify default path resolution, JSON serialization/parsing and round trips.
-- `tests/test_cli.c`: verify command line option parsing, relative path resolution (`.`, `../images`, etc.), directory precedence and invalid argument handling.
+- `tests/test_cli.c`: verify command line option parsing, relative path resolution (`.`, `../images`, etc.), parent directory resolution for Ctrl+Page Up, directory precedence and invalid argument handling.
 - Manual smoke test:
   1. Launch, browse to a folder with PNG/JPEG files.
-  2. Navigate with arrows, open with `Enter`.
+  2. Navigate with arrows, page through the list with `Page Up`/`Page Down`, open with `Enter`, go to the parent directory with `Ctrl+Page Up`, and open the shortcuts help overlay with `F1`.
   3. Zoom in/out, pan, fit, actual size.
   4. Return with `Esc`.
   5. Toggle theme and language.

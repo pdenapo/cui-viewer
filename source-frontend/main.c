@@ -41,6 +41,50 @@ static const lang_info LANGS[] = {
 
 /* i18n provided by i18n.h / i18n.c */
 
+enum { HELP_BROWSER = 0, HELP_VIEWER, HELP_SLIDESHOW, HELP_GLOBAL, HELP_COUNT };
+
+typedef struct { const char *keys; int label; } shortcut_row;
+typedef struct { int title; const shortcut_row *rows; int count; } shortcut_section;
+
+static const shortcut_row browser_keys[] = {
+    { "Up Down", T_KB_MOVE },
+    { "Page Up Page Down", T_KB_PAGE },
+    { "Home End", T_KB_ENDS },
+    { "Enter", T_KB_OPEN },
+    { "Backspace Esc", T_KB_PARENT },
+    { "Ctrl Page Up", T_KB_PARENT },
+    { "Alt Left Alt Right", T_KB_HISTORY },
+    { "F5", T_KB_RELOAD },
+    { "u", T_KB_THUMBS },
+};
+static const shortcut_row viewer_keys[] = {
+    { "Esc Backspace", T_KB_RETURN },
+    { "+ =", T_KB_ZOOM_IN },
+    { "-", T_KB_ZOOM_OUT },
+    { "0", T_KB_FIT },
+    { "1", T_KB_100 },
+    { "Arrow keys", T_KB_PAN },
+    { "Left Right", T_KB_PREV_NEXT },
+    { "Wheel Drag", T_KB_MOUSE },
+};
+static const shortcut_row slideshow_keys[] = {
+    { "Space", T_KB_PAUSE },
+    { "Right N", T_KB_NEXT },
+    { "Left P", T_KB_PREV },
+    { "Esc", T_KB_EXIT_SLIDESHOW },
+};
+static const shortcut_row global_keys[] = {
+    { "F1", T_KB_HELP },
+    { "Ctrl T", T_KB_THEME },
+};
+#define ROWS(a) (a), (int)(sizeof(a) / sizeof((a)[0]))
+static const shortcut_section help_sections[HELP_COUNT] = {
+    { T_BROWSER, ROWS(browser_keys) },
+    { T_VIEWER, ROWS(viewer_keys) },
+    { T_SLIDESHOW, ROWS(slideshow_keys) },
+    { T_GLOBAL, ROWS(global_keys) },
+};
+
 typedef struct {
     char path[4096];
     cui_texture texture;
@@ -84,6 +128,7 @@ typedef struct {
     bool palette;
     bool first_frame;
     bool show_help;
+    int help_tab;
     bool show_settings;
     bool show_delete_confirm;
     char delete_path[4096];
@@ -166,6 +211,34 @@ static void load_settings_into_state(void) {
     for (int i = 0; i < st.custom_command_count && i < MAX_CUSTOM_COMMANDS; i++) {
         S.custom_commands[i] = st.custom_commands[i];
     }
+}
+
+static int current_help_tab(void) {
+    if (S.slideshow.active) return HELP_SLIDESHOW;
+    return S.view == VIEW_BROWSER ? HELP_BROWSER : HELP_VIEWER;
+}
+
+static void toggle_theme(cui_ctx *ui) {
+    S.dark = !S.dark;
+    cui_set_theme(ui, S.dark ? CUI_THEME_DARK : CUI_THEME_LIGHT);
+    save_settings();
+}
+
+/* Go to the parent directory of the browser (same action as the Up button in
+ * the file browser toolbar). */
+static void browser_go_up(cui_ctx *ui) {
+    char parent[4096];
+    if (!cli_parent_path(S.browser.current_dir, parent, sizeof parent)) return;
+    if (strcmp(parent, S.browser.current_dir) == 0) return;
+    snprintf(S.browser.current_dir, sizeof S.browser.current_dir, "%s", parent);
+    S.cli_dir_override = false;
+    S.browser.selected_path[0] = '\0';
+    if (S.browser_preview) {
+        cui_image_destroy(ui, S.browser_preview);
+        S.browser_preview = 0;
+    }
+    S.browser_preview_path[0] = '\0';
+    save_settings();
 }
 
 static bool is_image_path(const char *path) {
@@ -505,45 +578,65 @@ static void frame(cui_ctx *ui, void *user) {
     }
 
     /* Keyboard shortcuts. */
-    if (S.slideshow.active) {
-        if (cui_shortcut(ui, 0, CUI_KEY_SPACE)) S.slideshow.paused = !S.slideshow.paused;
-        if (cui_shortcut(ui, 0, CUI_KEY_RIGHT) || cui_shortcut(ui, 0, CUI_KEY_N))
-            slideshow_advance(ui, 1);
-        if (cui_shortcut(ui, 0, CUI_KEY_LEFT) || cui_shortcut(ui, 0, CUI_KEY_P))
-            slideshow_advance(ui, -1);
-        if (cui_shortcut(ui, 0, CUI_KEY_ESCAPE)) {
-            S.slideshow.active = false;
-            slideshow_free();
-            close_image(ui);
-        }
-    } else if (S.view == VIEW_VIEWER) {
-        if (cui_shortcut(ui, 0, CUI_KEY_ESCAPE) || cui_shortcut(ui, 0, CUI_KEY_BACKSPACE))
-            close_image(ui);
-        if (S.viewer.pdf && pdf_viewer_is_open(S.viewer.pdf)) {
-            if (cui_shortcut(ui, 0, CUI_KEY_PAGE_DOWN) || cui_shortcut(ui, 0, CUI_KEY_DOWN))
-                pdf_viewer_next(S.viewer.pdf, ui);
-            if (cui_shortcut(ui, 0, CUI_KEY_PAGE_UP) || cui_shortcut(ui, 0, CUI_KEY_UP))
-                pdf_viewer_prev(S.viewer.pdf, ui);
-        }
-        if (!S.slideshow.active && S.slideshow.count > 1) {
-            if (cui_shortcut(ui, 0, CUI_KEY_RIGHT)) slideshow_advance(ui, 1);
-            if (cui_shortcut(ui, 0, CUI_KEY_LEFT)) slideshow_advance(ui, -1);
+    bool modal = S.palette || S.show_help || S.show_settings ||
+                 S.show_delete_confirm || S.show_rename || S.show_move ||
+                 cui_wants_keyboard(ui);
+    if (cui_shortcut(ui, 0, CUI_KEY_F1)) {
+        if (S.show_help) S.show_help = false;
+        else if (!S.show_settings && !S.show_delete_confirm && !S.show_rename &&
+                 !S.show_move && !cui_wants_keyboard(ui)) {
+            S.help_tab = current_help_tab();
+            S.show_help = true;
         }
     }
-
-    if (S.view == VIEW_BROWSER && cui_shortcut(ui, 0, CUI_KEY_U)) {
-        /* Update thumbnails in current directory. */
-        slideshow_free();
-        collect_images(S.browser.current_dir, false);
-        int done = 0;
-        for (int i = 0; i < S.slideshow.count; i++) {
-            char thumb[4096];
-            if (thumbnail_ensure(S.slideshow.paths[i], 128, S.thumbnails_location, thumb, sizeof thumb)) done++;
+    if (!modal) {
+        if (cui_shortcut(ui, CUI_MOD_CTRL, CUI_KEY_T)) toggle_theme(ui);
+        if (S.slideshow.active) {
+            if (cui_shortcut(ui, 0, CUI_KEY_SPACE)) S.slideshow.paused = !S.slideshow.paused;
+            if (cui_shortcut(ui, 0, CUI_KEY_RIGHT) || cui_shortcut(ui, 0, CUI_KEY_N))
+                slideshow_advance(ui, 1);
+            if (cui_shortcut(ui, 0, CUI_KEY_LEFT) || cui_shortcut(ui, 0, CUI_KEY_P))
+                slideshow_advance(ui, -1);
+            if (cui_shortcut(ui, 0, CUI_KEY_ESCAPE)) {
+                S.slideshow.active = false;
+                slideshow_free();
+                close_image(ui);
+            }
+        } else if (S.view == VIEW_VIEWER) {
+            if (cui_shortcut(ui, 0, CUI_KEY_ESCAPE) || cui_shortcut(ui, 0, CUI_KEY_BACKSPACE))
+                close_image(ui);
+            if (S.viewer.pdf && pdf_viewer_is_open(S.viewer.pdf)) {
+                if (cui_shortcut(ui, 0, CUI_KEY_PAGE_DOWN) || cui_shortcut(ui, 0, CUI_KEY_DOWN))
+                    pdf_viewer_next(S.viewer.pdf, ui);
+                if (cui_shortcut(ui, 0, CUI_KEY_PAGE_UP) || cui_shortcut(ui, 0, CUI_KEY_UP))
+                    pdf_viewer_prev(S.viewer.pdf, ui);
+            }
+            if (S.slideshow.count > 1) {
+                if (cui_shortcut(ui, 0, CUI_KEY_RIGHT)) slideshow_advance(ui, 1);
+                if (cui_shortcut(ui, 0, CUI_KEY_LEFT)) slideshow_advance(ui, -1);
+            }
+        } else if (S.view == VIEW_BROWSER) {
+            /* Plain Page Up belongs to the file browser (page up in the list);
+             * Ctrl+Page Up or Esc goes to the parent directory. */
+            if (cui_shortcut(ui, CUI_MOD_CTRL, CUI_KEY_PAGE_UP) ||
+                cui_shortcut(ui, 0, CUI_KEY_ESCAPE)) {
+                browser_go_up(ui);
+            }
+            if (cui_shortcut(ui, 0, CUI_KEY_U)) {
+                /* Update thumbnails in current directory. */
+                slideshow_free();
+                collect_images(S.browser.current_dir, false);
+                int done = 0;
+                for (int i = 0; i < S.slideshow.count; i++) {
+                    char thumb[4096];
+                    if (thumbnail_ensure(S.slideshow.paths[i], 128, S.thumbnails_location, thumb, sizeof thumb)) done++;
+                }
+                slideshow_free();
+                char msgbuf[128];
+                snprintf(msgbuf, sizeof msgbuf, "Thumbnails updated: %d", done);
+                cui_toast(ui, msgbuf, .tone = CUI_TONE_SUCCESS);
+            }
         }
-        slideshow_free();
-        char msgbuf[128];
-        snprintf(msgbuf, sizeof msgbuf, "Thumbnails updated: %d", done);
-        cui_toast(ui, msgbuf, .tone = CUI_TONE_SUCCESS);
     }
 
     /* Top bar */
@@ -603,11 +696,12 @@ static void frame(cui_ctx *ui, void *user) {
             }
         }
         if (cui_icon_button(ui, CUI_ICON_SETTINGS, .tooltip = msg(T_SETTINGS))) S.show_settings = true;
-        if (cui_icon_button(ui, CUI_ICON_CIRCLE_HELP, .tooltip = msg(T_HELP))) S.show_help = true;
+        if (cui_icon_button(ui, CUI_ICON_CIRCLE_HELP, .tooltip = msg(T_HELP_F1))) {
+            S.help_tab = current_help_tab();
+            S.show_help = true;
+        }
         if (cui_icon_button(ui, S.dark ? CUI_ICON_SUN : CUI_ICON_MOON, .tooltip = msg(T_THEME))) {
-            S.dark = !S.dark;
-            cui_set_theme(ui, S.dark ? CUI_THEME_DARK : CUI_THEME_LIGHT);
-            save_settings();
+            toggle_theme(ui);
         }
     }
     cui_separator(ui);
@@ -947,22 +1041,27 @@ static void frame(cui_ctx *ui, void *user) {
         }
     }
 
-    /* Built-in help dialog. */
-    cui_dialog(ui, msg(T_HELP), &S.show_help, .width = 520) {
-        cui_text(ui, "Keyboard shortcuts", .font = CUI_FONT_MEDIUM, .size = 16);
+    /* Keyboard shortcuts overlay, one tab per screen. */
+    cui_dialog(ui, msg(T_SHORTCUTS), &S.show_help, .width = 620) {
+        const char *tabs[HELP_COUNT];
+        for (int i = 0; i < HELP_COUNT; i++) tabs[i] = msg(help_sections[i].title);
+        if (S.help_tab < 0 || S.help_tab >= HELP_COUNT) S.help_tab = HELP_BROWSER;
+        cui_tabs(ui, "help_tabs", tabs, HELP_COUNT, &S.help_tab);
         cui_separator(ui);
-        const char *help_lines[] = {
-            "Browser: Up/Down move, Enter open, Backspace/Esc parent",
-            "Viewer: Esc/Backspace back, +/- zoom, 0 fit, 1 actual size",
-            "Slideshow: Space pause, Left/Right or N/P navigate, Esc exit",
-            "Ctrl+K command palette, Ctrl+T toggle theme",
-            "u update thumbnails, Alt+u recursive, d directory thumbnails",
-        };
-        for (size_t i = 0; i < sizeof help_lines / sizeof help_lines[0]; i++) {
-            cui_text(ui, help_lines[i], .size = 13);
+        cui_scroll(ui, .id = "help_rows", .height = CUI_PX(360)) {
+            const shortcut_section *sec = &help_sections[S.help_tab];
+            for (int i = 0; i < sec->count; i++) {
+                cui_row(ui, .width = CUI_FILL, .gap = 12, .align = CUI_ALIGN_CENTER, .pad = 6) {
+                    cui_box(ui, .width = CUI_PX(230)) {
+                        cui_kbd(ui, sec->rows[i].keys);
+                    }
+                    cui_text(ui, msg(sec->rows[i].label), .size = 13, .width = CUI_FILL);
+                }
+                if (i + 1 < sec->count) cui_separator(ui);
+            }
         }
         cui_dialog_footer(ui) {
-            if (cui_button(ui, "Close")) S.show_help = false;
+            if (cui_button(ui, msg(T_CLOSE))) S.show_help = false;
         }
     }
 
@@ -970,7 +1069,6 @@ static void frame(cui_ctx *ui, void *user) {
     cui_dialog(ui, msg(T_SETTINGS), &S.show_settings, .width = 460) {
         cui_text(ui, "Language", .font = CUI_FONT_MEDIUM, .size = 14);
         cui_row(ui, .gap = 6) {
-            const char *codes[] = { "en","de","es","fr","it","pt" };
             const char *names[] = { "English","Deutsch","Español","Français","Italiano","Português" };
             for (int i = 0; i < 6; i++) {
                 if (cui_button(ui, names[i], .size = CUI_SIZE_SM, .variant = S.lang == i ? CUI_BUTTON_PRIMARY : CUI_BUTTON_GHOST)) {

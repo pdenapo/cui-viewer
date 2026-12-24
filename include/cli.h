@@ -32,6 +32,10 @@ typedef struct {
  * Returns false on invalid input or insufficient output capacity. */
 bool cli_resolve_path(const char *input, const char *base_dir, char *out, size_t out_cap);
 
+/* Copy the parent directory of path into out. Returns false when path has no
+ * parent (root) or is invalid. */
+bool cli_parent_path(const char *path, char *out, size_t out_cap);
+
 /* Parse command-line arguments into opts. When base_dir is non-NULL it is used
  * as the working directory for relative paths (mainly for testing).
  * On error writes a message to err and returns non-zero. */

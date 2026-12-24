@@ -135,6 +135,31 @@ bool cli_resolve_path(const char *input, const char *base_dir, char *out, size_t
     return true;
 }
 
+bool cli_parent_path(const char *path, char *out, size_t out_cap) {
+    if (!path || !path[0] || !out || out_cap < 2) return false;
+    size_t n = strlen(path);
+    if (n >= out_cap) return false;
+    while (n > 1 && cli_is_sep(path[n - 1])) n--;
+    size_t k = n;
+    while (k > 0 && !cli_is_sep(path[k - 1])) k--;
+    if (k == 0) return false;
+    bool is_drive_root = (k == 3 && path[1] == ':');
+    size_t len = (k == 1 || is_drive_root) ? k : k - 1;
+    if (len == n) return false;   /* already at the root */
+    if (k == 1) {
+        out[0] = CLI_SEP;
+        out[1] = '\0';
+    } else if (is_drive_root) {
+        int written = snprintf(out, out_cap, "%c:%c", path[0], CLI_SEP);
+        if (written < 0 || (size_t)written >= out_cap) return false;
+    } else {
+        if (len + 1 > out_cap) return false;
+        memcpy(out, path, len);
+        out[len] = '\0';
+    }
+    return true;
+}
+
 static bool cli_valid_lang(const char *code) {
     static const char *const codes[] = { "en", "de", "es", "fr", "it", "pt" };
     for (size_t i = 0; i < sizeof codes / sizeof codes[0]; i++) {

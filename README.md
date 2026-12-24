@@ -13,8 +13,9 @@ This project has been developed with the help of AI (BeamFee model) using OpenCo
 ## Features
 
 - File browser: lists the current directory, filters to PNG/JPEG/PDF, navigates
-  with the arrow keys; `Enter` opens a picture or enters a directory,
-  `Backspace`/`Esc` goes to the parent directory.
+  with the arrow keys (`Page Up`/`Page Down` move by page); `Enter` opens a
+  picture or enters a directory, `Backspace`/`Esc`/`Ctrl+Page Up` goes to the
+  parent directory.
 - Image viewer: opens a selected PNG/JPEG/PDF, displays it with `cui_image_viewer`,
   supports zoom in/out, fit, 100%, pan and keyboard shortcuts.
 - Slideshow: view all supported images in the current directory (optionally
@@ -24,7 +25,8 @@ This project has been developed with the help of AI (BeamFee model) using OpenCo
   storage and recursive update.
 - Light/dark theme and several languages (English, German, Spanish, French,
   Italian, Portuguese), switched in-app and persisted.
-- Command palette (`Ctrl+K`), `Ctrl+T` to toggle theme.
+- `Ctrl+T` toggles the theme; `F1` or the help button opens an on-screen
+  keyboard shortcuts overlay with tabs for Browser, Viewer, Slideshow and Global.
 - Settings stored as JSON in the application data directory and restored on
   startup.
 - Starts maximized by default; maximized/windowed startup is configurable.
