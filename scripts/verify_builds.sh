@@ -52,7 +52,7 @@ build_linux_backend() {
     build_dir="$2"
     log="/tmp/verify_${backend}.log"
     rm -rf "$build_dir" &&
-    cmake -S "$ROOT_DIR" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release -DCUI_PLATFORM="$backend" >"$log" 2>&1 &&
+    cmake -S "$ROOT_DIR" -B "$build_dir" -DCMAKE_BUILD_TYPE=MinSizeRel -DCUI_PLATFORM="$backend" >"$log" 2>&1 &&
     cmake --build "$build_dir" --parallel 2 >>"$log" 2>&1
 }
 

@@ -75,7 +75,7 @@ build_windows.bat       # Windows (Win32)
 Standard CMake workflow:
 
 ```sh
-cmake -S . -B build_x11 -DCMAKE_BUILD_TYPE=Release -DCUI_PLATFORM=x11
+cmake -S . -B build_x11 -DCMAKE_BUILD_TYPE=MinSizeRel -DCUI_PLATFORM=x11
 cmake --build build_x11 -j 2
 ./build_x11/cuiviewer
 ```

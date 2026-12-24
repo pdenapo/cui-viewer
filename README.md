@@ -130,17 +130,23 @@ build_windows\cuiviewer.exe
 Manual equivalent:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCUI_PLATFORM=glfw
+cmake -S . -B build -DCMAKE_BUILD_TYPE=MinSizeRel -DCUI_PLATFORM=glfw
 cmake --build build -j 2
 ```
 
 MuPDF (PDF support) is optional and enabled by default when found via
 pkg-config. Add `-DWITH_PDF=OFF` to build without it.
 
+The build scripts use `MinSizeRel` (as in CUI's own release workflow), which
+combines `-Os`, per-function/data sections, linker dead-code elimination
+(`cui_app_target`) and symbol stripping, so unused CUI components are dropped
+(~430 KB on Linux). `Release` builds also default to `-Os`; override with
+`-DCMAKE_C_FLAGS_RELEASE` if you prefer different optimization flags.
+
 Standard workflow (X11 example):
 
 ```sh
-cmake -S . -B build_x11 -DCMAKE_BUILD_TYPE=Release -DCUI_PLATFORM=x11
+cmake -S . -B build_x11 -DCMAKE_BUILD_TYPE=MinSizeRel -DCUI_PLATFORM=x11
 cmake --build build_x11 -j 2
 ./build_x11/cuiviewer
 ```

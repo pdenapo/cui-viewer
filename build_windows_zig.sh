@@ -9,7 +9,7 @@ CC="${ROOT_DIR}/scripts/zig-cc-windows"
 
 rm -rf "${BUILD_DIR}"
 cmake -S "${ROOT_DIR}" -B "${BUILD_DIR}" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_BUILD_TYPE=MinSizeRel \
   -DCUI_PLATFORM=win32 \
   -DWITH_PDF=OFF \
   -DCMAKE_C_COMPILER="${CC}" \

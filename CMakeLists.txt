@@ -1,4 +1,9 @@
 cmake_minimum_required(VERSION 3.14)
+# Size-optimize Release builds by default (CUI recommends -Os for small apps).
+# An explicit -DCMAKE_C_FLAGS_RELEASE on the command line still wins.
+if(NOT DEFINED CMAKE_C_FLAGS_RELEASE)
+    set(CMAKE_C_FLAGS_RELEASE "-Os -DNDEBUG" CACHE STRING "Flags used by the C compiler during Release builds.")
+endif()
 project(cuiviewer C)
 
 include(CTest)
@@ -75,6 +80,18 @@ endif()
 if(UNIX AND NOT APPLE)
     target_link_libraries(cuiviewer PRIVATE m)
 endif()
+
+# Let the linker drop unused CUI components and strip symbols from release
+# builds: -ffunction-sections/-fdata-sections on our sources match how the
+# cui target is compiled, and cui_app_target() adds -Wl,--gc-sections
+# (-Wl,-dead_strip on macOS, /OPT:REF /OPT:ICF with MSVC, -flto on MinGW).
+if(MSVC)
+    target_compile_options(cuiviewer PRIVATE /Gy /Gw)
+elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(cuiviewer PRIVATE -ffunction-sections -fdata-sections)
+    target_link_options(cuiviewer PRIVATE $<$<CONFIG:Release,MinSizeRel>:-s>)
+endif()
+cui_app_target(cuiviewer)
 
 install(TARGETS cuiviewer RUNTIME DESTINATION bin)
 
