@@ -47,6 +47,7 @@ endif()
 
 add_executable(cuiviewer
     source-frontend/main.c
+    src/cli.c
     src/settings.c
     src/thumbnails.c
     src/pdf_viewer.c
@@ -121,6 +122,20 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_thumbnails.c)
         target_link_libraries(cuiviewer_test_thumbnails PRIVATE m)
     endif()
     add_test(NAME thumbnails COMMAND cuiviewer_test_thumbnails)
+endif()
+
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.c)
+    add_executable(cuiviewer_test_cli
+        tests/test_cli.c
+        src/cli.c
+    )
+    target_include_directories(cuiviewer_test_cli PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(cuiviewer_test_cli PRIVATE m)
+    endif()
+    add_test(NAME cli COMMAND cuiviewer_test_cli)
 endif()
 
 # Smoke tests for CLI

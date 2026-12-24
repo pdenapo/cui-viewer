@@ -59,7 +59,7 @@ their defaults and a clean file is rewritten on the next save.
 |---|---|---|---|
 | `language` | string | `"en"` | UI language: `en`, `de`, `es`, `fr`, `it`, `pt` |
 | `theme` | string | `"light"` | `"light"` or `"dark"` |
-| `last_directory` | string | home/Pictures | Last browsed directory |
+| `last_directory` | string | home/Pictures | Last browsed directory; overridden for one session when a directory is passed on the command line |
 | `window.width` | int | 1280 | Window width |
 | `window.height` | int | 800 | Window height |
 | `window.maximized` | bool | true | Start maximized |

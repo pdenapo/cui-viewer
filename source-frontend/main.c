@@ -24,7 +24,7 @@
 #include "thumbnails.h"
 #include "pdf_viewer.h"
 #include "i18n.h"
-#include "i18n.h"
+#include "cli.h"
 
 #ifdef HAVE_MUPDF
 #include <mupdf/fitz.h>
@@ -106,6 +106,8 @@ typedef struct {
     int custom_command_count;
     custom_command custom_commands[MAX_CUSTOM_COMMANDS];
 
+    char saved_last_directory[4096]; /* persisted directory before any CLI override */
+    bool cli_dir_override;           /* CLI directory not yet overridden by UI navigation */
     char settings_path[4096];
 } app_state;
 
@@ -116,7 +118,13 @@ static void save_settings(void) {
     settings_defaults(&st);
     st.lang = S.lang;
     st.dark = S.dark;
-    snprintf(st.last_directory, sizeof st.last_directory, "%s", S.browser.current_dir);
+    /* A directory given on the command line is session-only: keep the
+     * persisted last_directory until the user navigates in the UI. */
+    if (S.cli_dir_override && S.saved_last_directory[0]) {
+        snprintf(st.last_directory, sizeof st.last_directory, "%s", S.saved_last_directory);
+    } else {
+        snprintf(st.last_directory, sizeof st.last_directory, "%s", S.browser.current_dir);
+    }
     st.viewer_checkerboard = S.viewer.checkerboard;
     st.window_maximized = S.window_maximized;
     st.viewer_max_zoom = 16.0f;
@@ -144,6 +152,8 @@ static void load_settings_into_state(void) {
     if (st.last_directory[0]) {
         snprintf(S.browser.current_dir, sizeof S.browser.current_dir, "%s", st.last_directory);
     }
+    snprintf(S.saved_last_directory, sizeof S.saved_last_directory, "%s", S.browser.current_dir);
+    S.cli_dir_override = false;
     S.viewer.checkerboard = st.viewer_checkerboard;
     S.window_maximized = st.window_maximized;
     S.slideshow.interval = st.slideshow_interval_seconds;
@@ -768,6 +778,7 @@ static void frame(cui_ctx *ui, void *user) {
                         snprintf(S.browser.selected_path, sizeof S.browser.selected_path, "%s", r.selected);
                     }
                     if (r.navigated) {
+                        S.cli_dir_override = false;
                         save_settings();
                         if (S.browser_preview) {
                             cui_image_destroy(ui, S.browser_preview);
@@ -779,6 +790,7 @@ static void frame(cui_ctx *ui, void *user) {
                         struct stat st;
                         if (stat(r.picked, &st) == 0 && S_ISDIR(st.st_mode)) {
                             snprintf(S.browser.current_dir, sizeof S.browser.current_dir, "%s", r.picked);
+                            S.cli_dir_override = false;
                             save_settings();
                         } else if (is_image_path(r.picked)) {
                             open_image(ui, r.picked);
@@ -1080,6 +1092,8 @@ static void frame(cui_ctx *ui, void *user) {
 
 static void print_usage(void) {
     printf("cuiviewer [PATH...] [OPTIONS]\n");
+    printf("PATH may be a directory (absolute or relative, e.g. . or ../images)\n");
+    printf("or an image file. A directory overrides the last opened directory.\n");
     printf("  --dir, --directory PATH   Starting directory\n");
     printf("  --slideshow               Start in slideshow mode\n");
     printf("  --interval SECONDS        Slideshow interval (default 5.0)\n");
@@ -1098,85 +1112,19 @@ static void print_usage(void) {
 }
 
 int main(int argc, char **argv) {
-    bool start_slideshow = false;
-    bool startup_shuffle = false;
-    bool startup_recursive = false;
-    bool startup_fullscreen = false;
-    bool startup_maximized = false;
-    bool startup_windowed = false;
-    double startup_interval = 5.0;
-    char startup_dir[4096] = "";
-    char startup_image[4096] = "";
-    char startup_theme[16] = "";
-    char startup_lang[16] = "";
-    char startup_thumb_loc[16] = "";
-    bool startup_no_thumbs = false;
-
-    for (int i = 1; i < argc; i++) {
-        const char *opt = argv[i];
-        while (opt[0] == '-') opt++;
-        if (strcmp(opt, "help") == 0 || strcmp(opt, "h") == 0) {
-            print_usage();
-            return 0;
-        } else if (strcmp(opt, "version") == 0) {
-            printf("cuiviewer 0.1.0\n");
-            return 0;
-        } else if (strcmp(opt, "dir") == 0 || strcmp(opt, "directory") == 0) {
-            if (i + 1 >= argc) { fprintf(stderr, "missing argument for %s\n", argv[i]); return 1; }
-            snprintf(startup_dir, sizeof startup_dir, "%s", argv[++i]);
-        } else if (strcmp(opt, "slideshow") == 0 || strcmp(opt, "slide-show") == 0) {
-            start_slideshow = true;
-        } else if (strcmp(opt, "interval") == 0 || strcmp(opt, "delay") == 0) {
-            if (i + 1 >= argc) { fprintf(stderr, "missing argument for %s\n", argv[i]); return 1; }
-            startup_interval = strtod(argv[++i], NULL);
-            if (startup_interval < 0.5) startup_interval = 0.5;
-        } else if (strcmp(opt, "shuffle") == 0 || strcmp(opt, "random") == 0) {
-            startup_shuffle = true;
-        } else if (strcmp(opt, "order") == 0) {
-            if (i + 1 >= argc) { fprintf(stderr, "missing argument for %s\n", argv[i]); return 1; }
-            i++;
-            if (strcmp(argv[i], "random") == 0) startup_shuffle = true;
-            else if (strcmp(argv[i], "directory") != 0) {
-                fprintf(stderr, "invalid order: %s\n", argv[i]);
-                return 1;
-            }
-        } else if (strcmp(opt, "recursive") == 0 || strcmp(opt, "R") == 0) {
-            startup_recursive = true;
-        } else if (strcmp(opt, "theme") == 0) {
-            if (i + 1 >= argc) { fprintf(stderr, "missing argument for %s\n", argv[i]); return 1; }
-            snprintf(startup_theme, sizeof startup_theme, "%s", argv[++i]);
-            if (strcmp(startup_theme, "light") != 0 && strcmp(startup_theme, "dark") != 0) {
-                fprintf(stderr, "invalid theme: %s\n", startup_theme);
-                return 1;
-            }
-        } else if (strcmp(opt, "lang") == 0 || strcmp(opt, "language") == 0) {
-            if (i + 1 >= argc) { fprintf(stderr, "missing argument for %s\n", argv[i]); return 1; }
-            snprintf(startup_lang, sizeof startup_lang, "%s", argv[++i]);
-        } else if (strcmp(opt, "fullscreen") == 0) {
-            startup_fullscreen = true;
-        } else if (strcmp(opt, "maximized") == 0) {
-            startup_maximized = true;
-        } else if (strcmp(opt, "windowed") == 0 || strcmp(opt, "no-maximized") == 0) {
-            startup_windowed = true;
-        } else if (strcmp(opt, "thumbnail-location") == 0) {
-            if (i + 1 >= argc) { fprintf(stderr, "missing argument for %s\n", argv[i]); return 1; }
-            snprintf(startup_thumb_loc, sizeof startup_thumb_loc, "%s", argv[++i]);
-        } else if (strcmp(opt, "no-thumbnails") == 0) {
-            startup_no_thumbs = true;
-        } else if (argv[i][0] == '-') {
-            fprintf(stderr, "unknown option: %s\n", argv[i]);
-            return 1;
-        } else {
-            struct stat st;
-            if (stat(argv[i], &st) == 0 && S_ISDIR(st.st_mode)) {
-                if (!startup_dir[0]) snprintf(startup_dir, sizeof startup_dir, "%s", argv[i]);
-            } else {
-                if (!startup_image[0]) snprintf(startup_image, sizeof startup_image, "%s", argv[i]);
-                else {
-                    /* ignore additional images for now */
-                }
-            }
-        }
+    cli_options co;
+    char cli_err[512];
+    if (cli_parse(argc, argv, &co, cli_err, sizeof cli_err) != 0) {
+        fprintf(stderr, "%s\n", cli_err);
+        return 1;
+    }
+    if (co.help) {
+        print_usage();
+        return 0;
+    }
+    if (co.version) {
+        printf("cuiviewer 0.1.0\n");
+        return 0;
     }
 
     memset(&S, 0, sizeof S);
@@ -1209,22 +1157,27 @@ int main(int argc, char **argv) {
 
     load_settings_into_state();
 
-    if (startup_maximized) S.window_maximized = true;
-    if (startup_windowed) S.window_maximized = false;
+    if (co.startup_maximized) S.window_maximized = true;
+    if (co.startup_windowed) S.window_maximized = false;
 
-    if (startup_dir[0]) snprintf(S.browser.current_dir, sizeof S.browser.current_dir, "%s", startup_dir);
-    if (startup_theme[0]) S.dark = strcmp(startup_theme, "dark") == 0;
-    if (startup_lang[0]) {
+    /* An explicit directory from the command line wins over last_directory.
+     * Relative paths are already resolved to absolute paths by cli_parse. */
+    if (co.has_startup_dir) {
+        snprintf(S.browser.current_dir, sizeof S.browser.current_dir, "%s", co.startup_dir);
+        S.cli_dir_override = true;
+    }
+    if (co.startup_theme[0]) S.dark = strcmp(co.startup_theme, "dark") == 0;
+    if (co.startup_lang[0]) {
         S.lang = LANG_EN;
         for (int i = 0; i < LANG_COUNT; i++) {
-            if (strcmp(startup_lang, LANGS[i].code) == 0) { S.lang = i; break; }
+            if (strcmp(co.startup_lang, LANGS[i].code) == 0) { S.lang = i; break; }
         }
         i18n_set_language(S.lang);
     }
-    if (startup_thumb_loc[0]) {
+    if (co.startup_thumb_loc[0]) {
         /* stored in settings for now; runtime not fully wired */
     }
-    if (startup_no_thumbs) {
+    if (co.startup_no_thumbs) {
         /* runtime flag not fully wired */
     }
 
@@ -1254,43 +1207,30 @@ int main(int argc, char **argv) {
     }
     /* Maximize by default (like cui-http), but only when the user has not
        opted out via settings or the command line. */
-    if (S.window_maximized || startup_fullscreen) {
+    if (S.window_maximized || co.startup_fullscreen) {
         cui_app_maximize(app);
     }
-    /* If an image was given, open it after first frame by storing path in viewer.path and handling in frame? 
-       We'll open immediately using NULL ui? Not possible. Store and open in first frame. */
-    if (startup_image[0]) {
-        snprintf(S.viewer.path, sizeof S.viewer.path, "%s", startup_image);
-        /* mark to open */
+    /* If an image was given, open it on the first frame. */
+    if (co.startup_image[0]) {
+        snprintf(S.viewer.path, sizeof S.viewer.path, "%s", co.startup_image);
         S.viewer.texture = 0;
     }
 
-    /* Slideshow startup flags stored in S.slideshow for frame handling. */
-    S.slideshow.interval = startup_interval;
-    S.slideshow.shuffle = startup_shuffle;
-    S.slideshow.recursive = startup_recursive;
-
-    /* first-frame open handling via a static flag */
-    static char pending_open[4096] = "";
-    if (startup_image[0]) snprintf(pending_open, sizeof pending_open, "%s", startup_image);
-
-    /* We need access pending_open in frame; make it global instead. */
-    /* Use S.viewer.path as pending marker. */
+    /* Slideshow startup flags override persisted settings for this session. */
+    if (co.has_interval) S.slideshow.interval = co.startup_interval;
+    if (co.has_shuffle) S.slideshow.shuffle = co.startup_shuffle;
+    if (co.startup_recursive) S.slideshow.recursive = true;
 
     while (cui_app_frame(app)) {
         cui_ctx *ui = cui_app_ui(app);
         if (S.first_frame) {
-            /* open pending image */
             if (S.viewer.path[0] && !S.viewer.texture && S.view == VIEW_BROWSER) {
                 char tmp[4096];
                 snprintf(tmp, sizeof tmp, "%s", S.viewer.path);
                 S.viewer.path[0] = '\0';
                 open_image(ui, tmp);
             }
-            if (start_slideshow && S.view == VIEW_BROWSER) {
-                S.slideshow.recursive = startup_recursive;
-                S.slideshow.shuffle = startup_shuffle;
-                S.slideshow.interval = startup_interval;
+            if (co.start_slideshow && S.view == VIEW_BROWSER) {
                 slideshow_start(ui);
             }
         }

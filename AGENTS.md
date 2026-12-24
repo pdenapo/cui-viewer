@@ -28,9 +28,11 @@ The classic `zgv` image viewer is the behavioral reference for the browser/viewe
 ```text
 cuiviewer/
 ├── include/
+│   ├── cli.h                 # command line parsing and path resolution
 │   ├── settings.h            # settings struct + load/save/path helpers
 │   └── thumbnails.h          # thumbnail cache paths, update and storage helpers
 ├── src/
+│   ├── cli.c                 # command line parser
 │   ├── settings.c            # JSON settings file read/write
 │   └── thumbnails.c          # zgv-compatible thumbnail cache implementation
 ├── source-frontend/
@@ -38,8 +40,8 @@ cuiviewer/
 ├── vendor/
 │   └── CUI/                  # CUI framework (submodule)
 ├── tests/
-│   ├── test_settings.c       # settings path + JSON round trip tests
-│   └── run_tests.sh
+│   ├── test_cli.c            # command line and path resolution tests
+│   └── test_settings.c       # settings path + JSON round trip tests
 ├── CMakeLists.txt            # pure C build
 ├── build_linux.sh
 ├── build_x11.sh
@@ -89,12 +91,15 @@ CMake steps:
 
 ## 4.1 Command Line Interface
 
-The GUI can be launched with options that configure or immediately start a slideshow. Options may be given in any order. Paths may be a directory or one or more image files.
+The GUI can be launched with options that configure or immediately start a slideshow. Options may be given in any order. Paths may be a directory (absolute or relative) or an image file.
 
 ```sh
 cuiviewer [PATH...] [OPTIONS]
 
 cuiviewer ~/Pictures
+cuiviewer Imagenes
+cuiviewer .
+cuiviewer ../images
 cuiviewer ~/Pictures --slideshow --interval 5 --shuffle --recursive
 cuiviewer a.png b.jpg --slideshow --interval 2.5
 cuiviewer --dir ~/Pictures --slideshow --interval 3 --order directory
@@ -122,11 +127,13 @@ Supported options:
 
 Rules:
 
-- Command line values override persisted settings for that session only; they are not automatically saved unless the user changes them in the UI.
+- A directory given as a positional `PATH` (or with `--dir`/`--directory`) opens that directory instead of `last_directory` from the settings file. Relative paths such as `.`, `Imagenes` or `../images` are resolved to absolute paths before opening.
+- If both a positional directory and `--dir`/`--directory` are given, the last one wins.
+- Command line values override persisted settings for that session only; they are not automatically saved unless the user changes them in the UI. In particular, a startup directory from the command line does not replace the saved `last_directory` until the user navigates to another directory.
 - If both `--shuffle` and `--order` are given, the last one wins.
 - If `PATH` arguments are image files, they form the slideshow list directly and `--recursive` is ignored.
 - If a directory and `--recursive` are given, collect supported images from that directory and all subdirectories.
-- Invalid option values are reported on stderr and the application exits with a non-zero status.
+- Invalid option values and nonexistent paths are reported on stderr and the application exits with a non-zero status.
 - Slideshow settings changed in the UI are persisted as defaults for future launches.
 
 ## 5. Application Features
@@ -292,6 +299,7 @@ Responsible for:
 - Top bar, menus, command palette and toasts.
 - Theme and language application.
 - Startup settings load and shutdown settings save.
+- Applying the startup directory from `cli_options` over the persisted `last_directory`, using the parsed path resolution from `src/cli.c`.
 
 ### 8.2 Settings Module (`include/settings.h`, `src/settings.c`)
 
@@ -536,6 +544,7 @@ Behavior:
 ## 17. Testing
 
 - `tests/test_settings.c`: verify default path resolution, JSON serialization/parsing and round trips.
+- `tests/test_cli.c`: verify command line option parsing, relative path resolution (`.`, `../images`, etc.), directory precedence and invalid argument handling.
 - Manual smoke test:
   1. Launch, browse to a folder with PNG/JPEG files.
   2. Navigate with arrows, open with `Enter`.
@@ -545,7 +554,8 @@ Behavior:
   6. Start a slideshow from a directory with nested folders, test recursive collection, shuffle, pause/resume, next/previous and interval changes.
   7. Test thumbnail update with `u`, recursive update with `Alt+u`, directory thumbnails with `d`, and abort with `Esc`. Verify fallback storage on a read-only directory.
   7. Launch with command line slideshow options and verify they override persisted settings.
-  8. Quit and relaunch; verify settings restored.
+  8. Launch with a positional directory (`cuiviewer Imagenes`, `cuiviewer .`, `cuiviewer ../images`) and verify that directory opens instead of the last one, and that quitting does not overwrite `last_directory`.
+  9. Quit and relaunch; verify settings restored.
 
 ---
 

@@ -34,9 +34,11 @@ This project has been developed with the help of AI (BeamFee model) using OpenCo
 ```
 cuiviewer/
 ├── include/
+│   ├── cli.h                 # command line parsing and path resolution
 │   ├── settings.h            # settings struct + load/save/path helpers
 │   └── thumbnails.h          # thumbnail cache paths, update and storage helpers
 ├── src/
+│   ├── cli.c                 # command line parser
 │   ├── settings.c            # JSON settings file read/write
 │   └── thumbnails.c          # zgv-compatible thumbnail cache implementation
 ├── source-frontend/
@@ -44,8 +46,8 @@ cuiviewer/
 ├── vendor/
 │   └── CUI/                  # CUI framework (submodule)
 ├── tests/
-│   ├── test_settings.c       # settings path + JSON round trip tests
-│   └── run_tests.sh
+│   ├── test_cli.c            # command line and path resolution tests
+│   └── test_settings.c       # settings path + JSON round trip tests
 ├── packaging/                # debian, rpm, arch packaging
 ├── scripts/                  # make_tarball.sh, release.sh
 ├── CMakeLists.txt            # pure C build
@@ -147,10 +149,22 @@ cmake --build build_x11 -j 2
 cuiviewer [PATH...] [OPTIONS]
 
 cuiviewer ~/Pictures
+cuiviewer Imagenes
+cuiviewer .
+cuiviewer ../images
 cuiviewer ~/Pictures --slideshow --interval 5 --shuffle --recursive
 cuiviewer a.png b.jpg --slideshow --interval 2.5
 cuiviewer --dir ~/Pictures --slideshow --interval 3 --order directory
 ```
+
+A directory passed as a positional `PATH` (or via `--dir`/`--directory`) opens
+that directory instead of the last one saved in `settings.json`. Relative paths
+such as `.`, `Imagenes` or `../images` are accepted and resolved to absolute
+paths. The override applies only to the current session: the saved
+`last_directory` is preserved unless you navigate to another directory in the
+UI. If both a positional directory and `--dir` are given, the last one wins.
+Nonexistent paths and invalid options are reported on stderr and exit with a
+non-zero status.
 
 See `AGENTS.md` section 4.1 for the full option list.
 
